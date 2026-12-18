@@ -16,6 +16,9 @@ eq = $(if $(or $(1),$(2)),$(and $(findstring $(1),$(2)),\
 down: docker.down
 
 
+test: docker.test
+
+
 up: docker.up
 
 
@@ -30,8 +33,18 @@ up: docker.up
 # Usage:
 #	make docker.down
 
+# The -v flag deletes the database volume along with the containers.
 docker.down:
 	-docker compose down --rmi=local -v
+
+
+# Run API tests against Docker Compose environment (starts it if needed).
+#
+# Usage:
+#	make docker.test
+
+docker.test:
+	docker compose --profile test run --rm tests
 
 
 # Run Docker Compose environment.
@@ -40,9 +53,9 @@ docker.down:
 #	make docker.up [( [background=no]
 #	                | background=yes [log=(no|yes)] )]
 
-docker.up: docker.down
+docker.up:
 	docker compose up --build \
-		$(if $(call eq,$(background),yes),-d,--abort-on-container-exit)
+		$(if $(call eq,$(background),yes),-d,--abort-on-container-failure)
 ifeq ($(background),yes)
 ifeq ($(log),yes)
 	docker compose logs -f
@@ -56,5 +69,5 @@ endif
 # .PHONY section #
 ##################
 
-.PHONY: down up \
-        docker.down docker.up
+.PHONY: down test up \
+        docker.down docker.test docker.up

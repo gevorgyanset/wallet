@@ -1,0 +1,13 @@
+.git
+.claude
+node_modules
+dist
+# The build generates its own Prisma client inside the image.
+src/generated
+tests
+.env
+*.md
+Dockerfile
+docker-compose.yml
+Makefile
+nginx.conf

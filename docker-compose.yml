@@ -1,32 +1,78 @@
+x-database-url: &database-url "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}"
+
 services:
   db:
     image: postgres:19
     environment:
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
 
-  app:
-    build: .
+  # Applies migrations once, before any replica starts.
+  migrate:
+    build:
+      context: .
+      target: migrate
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+      DATABASE_URL: *database-url
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: *database-url
+      PORT: 3000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    deploy:
+      replicas: 2
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
 
   nginx:
-    image: nginx:alpine
+    image: nginx:1.29-alpine
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
       - "3000:80"
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Black-box API tests: `make test`.
+  tests:
+    image: node:24-alpine
+    # Only the test run needs this container. It uses the same nginx endpoint as clients.
+    profiles: [test]
+    working_dir: /app
+    volumes:
+      - ./package.json:/app/package.json:ro
+      - ./tests:/app/tests:ro
+    environment:
+      API_URL: http://nginx/graphql
+    command: ["node", "--test", "tests/**/*.test.ts"]
+    depends_on:
+      - nginx
 
 volumes:
   db-data:
